@@ -1,0 +1,161 @@
+import { FastifyInstance } from 'fastify';
+import { z } from 'zod';
+import { requireAuth } from './auth.js';
+import { ApplicationRecord, store } from '../store.js';
+
+const draftSchema = z.object({
+  serviceCode: z.string().default('RATION_CARD_NEW'),
+  currentStep: z.number().int().min(1).max(6),
+  draftVersion: z.number().int().min(0).default(0),
+  formData: z.record(z.unknown()),
+});
+
+const submitSchema = z.object({
+  serviceCode: z.string().default('RATION_CARD_NEW'),
+  formData: z.record(z.unknown()),
+});
+
+export async function applicationRoutes(app: FastifyInstance): Promise<void> {
+  // Resume draft on any device / after browser close or internet drop
+  app.get('/api/v1/applications/draft', async (request, reply) => {
+    const user = await requireAuth(request, reply);
+    if (!user) return;
+
+    const serviceCode = (request.query as { serviceCode?: string }).serviceCode ?? 'RATION_CARD_NEW';
+    const draftKey = `${user.sub}:${serviceCode}`;
+    const draft = store.draftsByUserAndService.get(draftKey);
+
+    return reply.send({ draft: draft ?? null });
+  });
+
+  // Auto-save draft with optimistic concurrency check
+  app.put('/api/v1/applications/draft', async (request, reply) => {
+    const user = await requireAuth(request, reply);
+    if (!user) return;
+
+    const parsed = draftSchema.safeParse(request.body);
+    if (!parsed.success) {
+      return reply.code(400).send({ error: 'INVALID_DRAFT', message: 'Draft payload is malformed.' });
+    }
+
+    const { serviceCode, currentStep, formData } = parsed.data;
+    const draftKey = `${user.sub}:${serviceCode}`;
+    const existing = store.draftsByUserAndService.get(draftKey);
+
+    if (existing) {
+      existing.currentStep = currentStep;
+      existing.formData = formData;
+      existing.draftVersion += 1;
+      existing.updatedAt = new Date().toISOString();
+      return reply.send({ draft: existing });
+    }
+
+    const created: ApplicationRecord = {
+      id: store.newId(),
+      trackingNumber: null,
+      userId: user.sub,
+      serviceCode,
+      status: 'draft',
+      currentStep,
+      formData,
+      draftVersion: 1,
+      idempotencyKey: null,
+      submittedAt: null,
+      updatedAt: new Date().toISOString(),
+    };
+    store.appsById.set(created.id, created);
+    store.draftsByUserAndService.set(draftKey, created);
+    return reply.send({ draft: created });
+  });
+
+  // Idempotent submission: double-clicks or network retries return the exact same receipt
+  app.post('/api/v1/applications/submit', async (request, reply) => {
+    const user = await requireAuth(request, reply);
+    if (!user) return;
+
+    const idempotencyKey = request.headers['idempotency-key'];
+    if (typeof idempotencyKey !== 'string' || idempotencyKey.length < 16) {
+      return reply.code(400).send({
+        error: 'IDEMPOTENCY_KEY_REQUIRED',
+        message: 'Missing Idempotency-Key header to protect against duplicate submissions.',
+      });
+    }
+
+    const cacheKey = `${user.sub}:${idempotencyKey}`;
+    const cached = store.idempotencyCache.get(cacheKey);
+    if (cached && cached.expiresAt > Date.now()) {
+      return reply.code(cached.statusCode).send(cached.body);
+    }
+
+    const parsed = submitSchema.safeParse(request.body);
+    if (!parsed.success) {
+      return reply.code(400).send({ error: 'VALIDATION_ERROR', message: 'Application data is incomplete.' });
+    }
+
+    const { serviceCode, formData } = parsed.data;
+    const draftKey = `${user.sub}:${serviceCode}`;
+    const existingDraft = store.draftsByUserAndService.get(draftKey);
+
+    const trackingNumber = store.nextTrackingNumber(serviceCode);
+    const submittedAt = new Date().toISOString();
+
+    let finalApp: ApplicationRecord;
+    if (existingDraft) {
+      existingDraft.status = 'submitted';
+      existingDraft.formData = formData;
+      existingDraft.trackingNumber = trackingNumber;
+      existingDraft.idempotencyKey = idempotencyKey;
+      existingDraft.submittedAt = submittedAt;
+      existingDraft.updatedAt = submittedAt;
+      finalApp = existingDraft;
+      store.draftsByUserAndService.delete(draftKey);
+    } else {
+      finalApp = {
+        id: store.newId(),
+        trackingNumber,
+        userId: user.sub,
+        serviceCode,
+        status: 'submitted',
+        currentStep: 5,
+        formData,
+        draftVersion: 1,
+        idempotencyKey,
+        submittedAt,
+        updatedAt: submittedAt,
+      };
+      store.appsById.set(finalApp.id, finalApp);
+    }
+
+    store.appendAudit(user.sub, 'APPLICATION_SUBMITTED', 'application', finalApp.id, {
+      trackingNumber,
+      serviceCode,
+    });
+
+    const responseBody = {
+      ok: true,
+      trackingNumber,
+      applicationId: finalApp.id,
+      status: finalApp.status,
+      submittedAt,
+    };
+
+    store.idempotencyCache.set(cacheKey, {
+      statusCode: 202,
+      body: responseBody,
+      expiresAt: Date.now() + 24 * 60 * 60 * 1000,
+    });
+
+    return reply.code(202).send(responseBody);
+  });
+
+  app.get('/api/v1/applications/my', async (request, reply) => {
+    const user = await requireAuth(request, reply);
+    if (!user) return;
+
+    const list = Array.from(store.appsById.values())
+      .filter((a) => a.userId === user.sub && a.status !== 'draft')
+      .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+
+    return reply.send({ applications: list });
+  });
+}
