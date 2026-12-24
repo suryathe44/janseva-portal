@@ -121,7 +121,13 @@ class PortalStore {
   nextTrackingNumber(serviceCode: string): string {
     const year = new Date().getFullYear();
     const seq = String(this.appsById.size + 1).padStart(8, '0');
-    const prefix = serviceCode === 'RATION_CARD_NEW' ? 'RC' : 'GS';
+    const prefixMap: Record<string, string> = {
+      RATION_CARD_NEW: 'RC',
+      INCOME_CERT: 'INC',
+      CASTE_CERT: 'CST',
+      DOMICILE_CERT: 'DOM',
+    };
+    const prefix = prefixMap[serviceCode] ?? 'GS';
     return `UP-${prefix}-${year}-${seq}`;
   }
 
@@ -131,3 +137,24 @@ class PortalStore {
 }
 
 export const store = new PortalStore();
+
+// Seed a sample verified certificate so citizens/testers can immediately try Track & Verify
+const sampleId = '00000000-0000-4000-8000-000000000001';
+store.appsById.set(sampleId, {
+  id: sampleId,
+  trackingNumber: 'UP-INC-2026-00000001',
+  userId: 'demo-seed',
+  serviceCode: 'INCOME_CERT',
+  status: 'approved',
+  currentStep: 3,
+  formData: {
+    applicantName: 'Sunita Devi',
+    district: 'Lucknow',
+    tehsil: 'Mohanlalganj',
+    annualIncome: '84000',
+  },
+  draftVersion: 1,
+  idempotencyKey: null,
+  submittedAt: '2026-12-10T10:15:00.000Z',
+  updatedAt: '2026-12-18T14:30:00.000Z',
+});

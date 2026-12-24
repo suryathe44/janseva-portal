@@ -16,12 +16,22 @@ interface FamilyMember {
 interface RationFormState {
   headName: string;
   fatherOrHusbandName: string;
+  motherName: string;
+  category: 'GEN' | 'OBC' | 'SC' | 'ST';
   aadhaarLast4: string;
+  nfsaIncomeEligible: boolean;
+  nfsaNoExclusion: boolean;
+  areaType: 'RURAL' | 'URBAN';
   district: string;
   tehsil: string;
+  blockOrWard: string;
+  fpsDealer: string;
   address: string;
   bankAccount: string;
   ifsc: string;
+  lpgAgency: string;
+  lpgConsumerNo: string;
+  incomeCertNo: string;
   members: FamilyMember[];
   photoDoc?: CompressedDocResult;
   passbookDoc?: CompressedDocResult;
@@ -30,18 +40,36 @@ interface RationFormState {
 const INITIAL_FORM: RationFormState = {
   headName: '',
   fatherOrHusbandName: '',
+  motherName: '',
+  category: 'GEN',
   aadhaarLast4: '',
+  nfsaIncomeEligible: true,
+  nfsaNoExclusion: true,
+  areaType: 'RURAL',
   district: 'Lucknow',
   tehsil: '',
+  blockOrWard: '',
+  fpsDealer: '',
   address: '',
   bankAccount: '',
   ifsc: '',
+  lpgAgency: '',
+  lpgConsumerNo: '',
+  incomeCertNo: '',
   members: [],
 };
 
-const LOCAL_DRAFT_KEY = 'janseva_ration_draft_v1';
+const LOCAL_DRAFT_KEY = 'janseva_ration_draft_v2';
 
-export default function RationCardForm({ lang, userId }: { lang: Lang; userId: string }) {
+export default function RationCardForm({
+  lang,
+  userId,
+  onSubmitted,
+}: {
+  lang: Lang;
+  userId: string;
+  onSubmitted?: () => void;
+}) {
   const t = dict[lang];
   const [step, setStep] = useState(1);
   const [form, setForm] = useState<RationFormState>(INITIAL_FORM);
@@ -50,21 +78,19 @@ export default function RationCardForm({ lang, userId }: { lang: Lang; userId: s
   const [receipt, setReceipt] = useState<{ trackingNumber: string; submittedAt: string } | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
-  // Stable idempotency key per submission attempt so double-clicks never create duplicates
   const submitKeyRef = useRef<string>(newIdempotencyKey());
   const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  // 1. Hydrate from localStorage + backend DB on mount (survives refresh / browser close)
   useEffect(() => {
     const localRaw = localStorage.getItem(`${LOCAL_DRAFT_KEY}_${userId}`);
     if (localRaw) {
       try {
         const parsed = JSON.parse(localRaw) as { step: number; form: RationFormState };
-        if (parsed.form) setForm(parsed.form);
+        if (parsed.form) setForm({ ...INITIAL_FORM, ...parsed.form });
         if (parsed.step) setStep(parsed.step);
         setSyncState('local');
       } catch {
-        // Ignore corrupt local draft
+        // ignore corrupt draft
       }
     }
 
@@ -78,12 +104,9 @@ export default function RationCardForm({ lang, userId }: { lang: Lang; userId: s
           setSyncState('cloud');
         }
       })
-      .catch(() => {
-        // Offline / server busy: local draft remains active
-      });
+      .catch(() => {});
   }, [userId]);
 
-  // 2. Dual Auto-Save: immediate localStorage + debounced backend DB sync
   useEffect(() => {
     if (receipt) return;
     localStorage.setItem(`${LOCAL_DRAFT_KEY}_${userId}`, JSON.stringify({ step, form }));
@@ -134,6 +157,7 @@ export default function RationCardForm({ lang, userId }: { lang: Lang; userId: s
       );
       localStorage.removeItem(`${LOCAL_DRAFT_KEY}_${userId}`);
       setReceipt(res);
+      onSubmitted?.();
     } catch (err) {
       const apiErr = err as ApiError;
       setErrorMsg(lang === 'hi' && apiErr.messageHi ? apiErr.messageHi : apiErr.message);
@@ -153,6 +177,13 @@ export default function RationCardForm({ lang, userId }: { lang: Lang; userId: s
           {t.trackingLabel}: <span className="font-mono text-base font-bold text-indigo-700">{receipt.trackingNumber}</span>
         </p>
         <p className="mt-1 text-xs text-slate-500">{new Date(receipt.submittedAt).toLocaleString()}</p>
+        <button
+          type="button"
+          onClick={() => window.print()}
+          className="mt-5 rounded-lg border border-slate-300 px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+        >
+          {t.printReceipt}
+        </button>
       </div>
     );
   }
@@ -172,7 +203,6 @@ export default function RationCardForm({ lang, userId }: { lang: Lang; userId: s
         </span>
       </div>
 
-      {/* Stepper */}
       <div className="mb-6 grid grid-cols-5 gap-1.5 text-center text-xs">
         {steps.map((label, idx) => {
           const num = idx + 1;
@@ -202,35 +232,81 @@ export default function RationCardForm({ lang, userId }: { lang: Lang; userId: s
       )}
 
       {step === 1 && (
-        <div className="grid gap-4 sm:grid-cols-2">
-          <div>
-            <label className="mb-1 block text-sm font-medium">Head of Family (Female preferred under NFSA)</label>
-            <input
-              type="text"
-              value={form.headName}
-              onChange={(e) => setForm({ ...form, headName: e.target.value })}
-              className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
-            />
+        <div className="space-y-4">
+          <div className="grid gap-4 sm:grid-cols-2">
+            <div>
+              <label className="mb-1 block text-xs font-semibold text-slate-700">{t.headNameLabel}</label>
+              <input
+                type="text"
+                value={form.headName}
+                onChange={(e) => setForm({ ...form, headName: e.target.value })}
+                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+              />
+            </div>
+            <div>
+              <label className="mb-1 block text-xs font-semibold text-slate-700">{t.fatherHusbandLabel}</label>
+              <input
+                type="text"
+                value={form.fatherOrHusbandName}
+                onChange={(e) => setForm({ ...form, fatherOrHusbandName: e.target.value })}
+                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+              />
+            </div>
+            <div>
+              <label className="mb-1 block text-xs font-semibold text-slate-700">{t.motherNameLabel}</label>
+              <input
+                type="text"
+                value={form.motherName}
+                onChange={(e) => setForm({ ...form, motherName: e.target.value })}
+                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+              />
+            </div>
+            <div className="grid grid-cols-2 gap-2">
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-slate-700">{t.categoryLabel}</label>
+                <select
+                  value={form.category}
+                  onChange={(e) => setForm({ ...form, category: e.target.value as RationFormState['category'] })}
+                  className="w-full rounded-lg border border-slate-300 px-2.5 py-2 text-sm"
+                >
+                  <option value="GEN">General</option>
+                  <option value="OBC">OBC</option>
+                  <option value="SC">SC</option>
+                  <option value="ST">ST</option>
+                </select>
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-slate-700">{t.aadhaarLast4Label}</label>
+                <input
+                  type="text"
+                  maxLength={4}
+                  value={form.aadhaarLast4}
+                  onChange={(e) => setForm({ ...form, aadhaarLast4: e.target.value.replace(/\D/g, '') })}
+                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                  placeholder="1234"
+                />
+              </div>
+            </div>
           </div>
-          <div>
-            <label className="mb-1 block text-sm font-medium">Father / Husband Name</label>
-            <input
-              type="text"
-              value={form.fatherOrHusbandName}
-              onChange={(e) => setForm({ ...form, fatherOrHusbandName: e.target.value })}
-              className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
-            />
-          </div>
-          <div>
-            <label className="mb-1 block text-sm font-medium">Aadhaar Last 4 Digits</label>
-            <input
-              type="text"
-              maxLength={4}
-              value={form.aadhaarLast4}
-              onChange={(e) => setForm({ ...form, aadhaarLast4: e.target.value.replace(/\D/g, '') })}
-              className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
-              placeholder="1234"
-            />
+
+          <div className="rounded-xl border border-amber-200 bg-amber-50/70 p-3 text-xs space-y-2">
+            <p className="font-bold text-amber-900">{t.nfsaCheckTitle}</p>
+            <label className="flex items-center gap-2 text-slate-800">
+              <input
+                type="checkbox"
+                checked={form.nfsaIncomeEligible}
+                onChange={(e) => setForm({ ...form, nfsaIncomeEligible: e.target.checked })}
+              />
+              <span>{t.nfsaRule1}</span>
+            </label>
+            <label className="flex items-center gap-2 text-slate-800">
+              <input
+                type="checkbox"
+                checked={form.nfsaNoExclusion}
+                onChange={(e) => setForm({ ...form, nfsaNoExclusion: e.target.checked })}
+              />
+              <span>{t.nfsaRule2}</span>
+            </label>
           </div>
         </div>
       )}
@@ -238,7 +314,18 @@ export default function RationCardForm({ lang, userId }: { lang: Lang; userId: s
       {step === 2 && (
         <div className="grid gap-4 sm:grid-cols-2">
           <div>
-            <label className="mb-1 block text-sm font-medium">District</label>
+            <label className="mb-1 block text-xs font-semibold text-slate-700">{t.areaTypeLabel}</label>
+            <select
+              value={form.areaType}
+              onChange={(e) => setForm({ ...form, areaType: e.target.value as 'RURAL' | 'URBAN' })}
+              className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+            >
+              <option value="RURAL">{t.rural}</option>
+              <option value="URBAN">{t.urban}</option>
+            </select>
+          </div>
+          <div>
+            <label className="mb-1 block text-xs font-semibold text-slate-700">{t.districtLabel}</label>
             <input
               type="text"
               value={form.district}
@@ -247,7 +334,7 @@ export default function RationCardForm({ lang, userId }: { lang: Lang; userId: s
             />
           </div>
           <div>
-            <label className="mb-1 block text-sm font-medium">Tehsil / Block</label>
+            <label className="mb-1 block text-xs font-semibold text-slate-700">{t.tehsilLabel}</label>
             <input
               type="text"
               value={form.tehsil}
@@ -255,8 +342,36 @@ export default function RationCardForm({ lang, userId }: { lang: Lang; userId: s
               className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
             />
           </div>
+          <div>
+            <label className="mb-1 block text-xs font-semibold text-slate-700">{t.blockWardLabel}</label>
+            <input
+              type="text"
+              value={form.blockOrWard}
+              onChange={(e) => setForm({ ...form, blockOrWard: e.target.value })}
+              className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+            />
+          </div>
+          <div>
+            <label className="mb-1 block text-xs font-semibold text-slate-700">{t.fpsDealerLabel}</label>
+            <input
+              type="text"
+              value={form.fpsDealer}
+              onChange={(e) => setForm({ ...form, fpsDealer: e.target.value })}
+              className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+            />
+          </div>
+          <div>
+            <label className="mb-1 block text-xs font-semibold text-slate-700">{t.incomeCertNoLabel}</label>
+            <input
+              type="text"
+              value={form.incomeCertNo}
+              onChange={(e) => setForm({ ...form, incomeCertNo: e.target.value })}
+              className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+              placeholder="UP-INC-2026-..."
+            />
+          </div>
           <div className="sm:col-span-2">
-            <label className="mb-1 block text-sm font-medium">Full Address</label>
+            <label className="mb-1 block text-xs font-semibold text-slate-700">{t.addressLabel}</label>
             <textarea
               rows={2}
               value={form.address}
@@ -265,7 +380,7 @@ export default function RationCardForm({ lang, userId }: { lang: Lang; userId: s
             />
           </div>
           <div>
-            <label className="mb-1 block text-sm font-medium">Bank Account Number</label>
+            <label className="mb-1 block text-xs font-semibold text-slate-700">{t.bankAccLabel}</label>
             <input
               type="text"
               value={form.bankAccount}
@@ -274,11 +389,30 @@ export default function RationCardForm({ lang, userId }: { lang: Lang; userId: s
             />
           </div>
           <div>
-            <label className="mb-1 block text-sm font-medium">IFSC Code</label>
+            <label className="mb-1 block text-xs font-semibold text-slate-700">{t.ifscLabel}</label>
             <input
               type="text"
               value={form.ifsc}
               onChange={(e) => setForm({ ...form, ifsc: e.target.value.toUpperCase() })}
+              className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+            />
+          </div>
+          <div>
+            <label className="mb-1 block text-xs font-semibold text-slate-700">{t.lpgAgencyLabel}</label>
+            <input
+              type="text"
+              value={form.lpgAgency}
+              onChange={(e) => setForm({ ...form, lpgAgency: e.target.value })}
+              className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+              placeholder="Indane / HP / Bharatgas"
+            />
+          </div>
+          <div>
+            <label className="mb-1 block text-xs font-semibold text-slate-700">{t.lpgConsumerLabel}</label>
+            <input
+              type="text"
+              value={form.lpgConsumerNo}
+              onChange={(e) => setForm({ ...form, lpgConsumerNo: e.target.value })}
               className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
             />
           </div>
@@ -288,19 +422,19 @@ export default function RationCardForm({ lang, userId }: { lang: Lang; userId: s
       {step === 3 && (
         <div className="space-y-4">
           {form.members.map((m, idx) => (
-            <div key={idx} className="grid gap-3 rounded-xl border border-slate-200 p-3 sm:grid-cols-4">
+            <div key={idx} className="grid gap-2.5 rounded-xl border border-slate-200 p-3 sm:grid-cols-5">
               <input
-                placeholder="Member Name"
+                placeholder={t.memberNamePh}
                 value={m.fullName}
                 onChange={(e) => {
                   const next = [...form.members];
                   next[idx] = { ...m, fullName: e.target.value };
                   setForm({ ...form, members: next });
                 }}
-                className="rounded-lg border border-slate-300 px-2.5 py-1.5 text-sm"
+                className="rounded-lg border border-slate-300 px-2.5 py-1.5 text-sm sm:col-span-2"
               />
               <input
-                placeholder="Relation (Son/Spouse)"
+                placeholder={t.memberRelPh}
                 value={m.relation}
                 onChange={(e) => {
                   const next = [...form.members];
@@ -348,30 +482,30 @@ export default function RationCardForm({ lang, userId }: { lang: Lang; userId: s
           <p className="rounded-lg bg-indigo-50 px-3 py-2 text-xs text-indigo-800">{t.docNote}</p>
           <div className="grid gap-4 sm:grid-cols-2">
             <div className="rounded-xl border border-slate-200 p-4">
-              <label className="mb-2 block text-sm font-medium">Head of Family Photo (Max 50 KB)</label>
+              <label className="mb-2 block text-xs font-semibold text-slate-700">{t.photoLabel}</label>
               <input
                 type="file"
                 accept="image/*"
-                onChange={(e) => handleFileSelect('photoDoc', 50, e.target.files?.[0])}
+                onChange={(e) => handleFileSelect('photoDoc', 30, e.target.files?.[0])}
                 className="text-xs"
               />
               {form.photoDoc && (
                 <p className="mt-2 text-xs text-emerald-700">
-                  Compressed: {form.photoDoc.originalKb} KB → <strong>{form.photoDoc.compressedKb} KB</strong>
+                  {form.photoDoc.originalKb} KB → <strong>{form.photoDoc.compressedKb} KB</strong>
                 </p>
               )}
             </div>
             <div className="rounded-xl border border-slate-200 p-4">
-              <label className="mb-2 block text-sm font-medium">Bank Passbook Front Page (Max 200 KB)</label>
+              <label className="mb-2 block text-xs font-semibold text-slate-700">{t.passbookLabel}</label>
               <input
                 type="file"
                 accept="image/*"
-                onChange={(e) => handleFileSelect('passbookDoc', 200, e.target.files?.[0])}
+                onChange={(e) => handleFileSelect('passbookDoc', 300, e.target.files?.[0])}
                 className="text-xs"
               />
               {form.passbookDoc && (
                 <p className="mt-2 text-xs text-emerald-700">
-                  Compressed: {form.passbookDoc.originalKb} KB → <strong>{form.passbookDoc.compressedKb} KB</strong>
+                  {form.passbookDoc.originalKb} KB → <strong>{form.passbookDoc.compressedKb} KB</strong>
                 </p>
               )}
             </div>
@@ -380,12 +514,13 @@ export default function RationCardForm({ lang, userId }: { lang: Lang; userId: s
       )}
 
       {step === 5 && (
-        <div className="space-y-3 rounded-xl bg-slate-50 p-4 text-sm">
-          <p><strong>Head:</strong> {form.headName || '—'}</p>
-          <p><strong>District / Tehsil:</strong> {form.district} / {form.tehsil || '—'}</p>
-          <p><strong>Bank / IFSC:</strong> {form.bankAccount || '—'} ({form.ifsc || '—'})</p>
-          <p><strong>Family Members Added:</strong> {form.members.length}</p>
-          <p><strong>Documents Ready:</strong> {[form.photoDoc && 'Photo', form.passbookDoc && 'Passbook'].filter(Boolean).join(', ') || 'None'}</p>
+        <div className="space-y-2 rounded-xl bg-slate-50 p-4 text-sm">
+          <p><strong>{t.headNameLabel}:</strong> {form.headName || '—'} ({form.category})</p>
+          <p><strong>{t.areaTypeLabel} / {t.districtLabel}:</strong> {form.areaType} • {form.district} / {form.tehsil || '—'}</p>
+          <p><strong>{t.fpsDealerLabel}:</strong> {form.fpsDealer || '—'}</p>
+          <p><strong>{t.bankAccLabel} / {t.ifscLabel}:</strong> {form.bankAccount || '—'} ({form.ifsc || '—'})</p>
+          <p><strong>{t.step3}:</strong> {form.members.length}</p>
+          <p><strong>{t.step4}:</strong> {[form.photoDoc && 'Photo', form.passbookDoc && 'Passbook'].filter(Boolean).join(', ') || 'None'}</p>
         </div>
       )}
 

@@ -158,4 +158,64 @@ export async function applicationRoutes(app: FastifyInstance): Promise<void> {
 
     return reply.send({ applications: list });
   });
+
+  // Public Application Status Tracker (no login required, just like edistrict.up.gov.in)
+  app.get('/api/v1/applications/track/:trackingNumber', async (request, reply) => {
+    const { trackingNumber } = request.params as { trackingNumber: string };
+    const normalized = trackingNumber.trim().toUpperCase();
+    const found = Array.from(store.appsById.values()).find(
+      (a) => a.trackingNumber === normalized
+    );
+
+    if (!found) {
+      return reply.code(404).send({
+        error: 'NOT_FOUND',
+        message: 'No application found with this Tracking Number.',
+        messageHi: 'इस ट्रैकिंग नंबर से कोई आवेदन नहीं मिला।',
+      });
+    }
+
+    const formData = found.formData as Record<string, unknown>;
+    return reply.send({
+      trackingNumber: found.trackingNumber,
+      serviceCode: found.serviceCode,
+      status: found.status,
+      district: (formData.district as string) ?? 'Lucknow',
+      tehsil: (formData.tehsil as string) ?? '—',
+      applicantMasked: String(formData.headName || formData.applicantName || 'Citizen')
+        .replace(/(?<=.{2})./g, '*'),
+      submittedAt: found.submittedAt,
+      updatedAt: found.updatedAt,
+      slaDays: found.serviceCode === 'RATION_CARD_NEW' ? 30 : 20,
+    });
+  });
+
+  // Public Certificate Verification (mirrors e-District "सर्टिफिकेट वेरिफिकेशन")
+  app.get('/api/v1/applications/verify/:trackingNumber', async (request, reply) => {
+    const { trackingNumber } = request.params as { trackingNumber: string };
+    const normalized = trackingNumber.trim().toUpperCase();
+    const found = Array.from(store.appsById.values()).find(
+      (a) => a.trackingNumber === normalized
+    );
+
+    if (!found || found.status !== 'approved') {
+      return reply.code(404).send({
+        verified: false,
+        message: 'Certificate not found or not yet approved.',
+        messageHi: 'प्रमाण पत्र नहीं मिला या अभी स्वीकृत नहीं हुआ है।',
+      });
+    }
+
+    const formData = found.formData as Record<string, unknown>;
+    return reply.send({
+      verified: true,
+      trackingNumber: found.trackingNumber,
+      serviceCode: found.serviceCode,
+      holderName: (formData.applicantName || formData.headName || 'Citizen') as string,
+      district: (formData.district as string) ?? 'Lucknow',
+      tehsil: (formData.tehsil as string) ?? 'Mohanlalganj',
+      issuedAt: found.updatedAt,
+      issuingAuthority: 'Tehsildar / District Supply Officer (Digital Signature)',
+    });
+  });
 }
