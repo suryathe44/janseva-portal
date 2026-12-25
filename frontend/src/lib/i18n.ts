@@ -2,8 +2,12 @@ export type Lang = 'en' | 'hi';
 
 export const dict = {
   en: {
-    portalTitle: 'JanSeva e-District Portal',
-    portalSubtitle: 'Unified Citizen Services — UP e-Sathi & NFSA Ration Card',
+    portalTitle: 'JanSeva Citizen Services Platform',
+    portalSubtitle: 'Independent Open-Source Civic-Tech Demo (Apache-2.0)',
+    openSourceNotice: 'Independent open-source platform — not affiliated with any government authority.',
+    skipToMain: 'Skip to main content',
+    lowBandwidthOn: 'Low-Bandwidth: ON',
+    lowBandwidthOff: 'Low-Bandwidth: OFF',
     switchLang: 'हिंदी में देखें',
     loginTab: 'Citizen Sign In',
     registerTab: 'New User Registration',
@@ -96,8 +100,12 @@ export const dict = {
     selfDeclLabel: 'I accept the Self-Declaration (स्व-प्रमाणित घोषणा पत्र) that all details are true.',
   },
   hi: {
-    portalTitle: 'जनसेवा ई-डिस्ट्रिक्ट पोर्टल',
-    portalSubtitle: 'एकीकृत नागरिक सेवाएं — यूपी ई-साथी एवं NFSA राशन कार्ड',
+    portalTitle: 'जनसेवा नागरिक सेवा मंच',
+    portalSubtitle: 'स्वतंत्र ओपन-सोर्स सिविक-टेक प्लेटफॉर्म (Apache-2.0)',
+    openSourceNotice: 'यह एक स्वतंत्र ओपन-सोर्स प्लेटफॉर्म है — किसी सरकारी संस्था से संबद्ध नहीं है।',
+    skipToMain: 'मुख्य सामग्री पर जाएं',
+    lowBandwidthOn: 'लो-बैंडविड्थ: चालू',
+    lowBandwidthOff: 'लो-बैंडविड्थ: बंद',
     switchLang: 'View in English',
     loginTab: 'नागरिक लॉग इन',
     registerTab: 'नया पंजीकरण',

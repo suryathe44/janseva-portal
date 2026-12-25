@@ -21,11 +21,25 @@ interface SubmittedApp {
 
 export default function HomePage() {
   const [lang, setLang] = useState<Lang>('en');
+  const [lowBandwidth, setLowBandwidth] = useState(false);
   const [user, setUser] = useState<AuthUser | null>(null);
   const [booting, setBooting] = useState(true);
   const [activeService, setActiveService] = useState<ActiveService>(null);
   const [myApps, setMyApps] = useState<SubmittedApp[]>([]);
   const t = dict[lang];
+
+  useEffect(() => {
+    const saved = localStorage.getItem('janseva_low_bw') === 'true';
+    setLowBandwidth(saved);
+  }, []);
+
+  function toggleLowBandwidth() {
+    setLowBandwidth((prev) => {
+      const next = !prev;
+      localStorage.setItem('janseva_low_bw', String(next));
+      return next;
+    });
+  }
 
   const loadMyApps = useCallback(() => {
     apiFetch<{ applications: SubmittedApp[] }>('/api/v1/applications/my')
@@ -62,14 +76,29 @@ export default function HomePage() {
   ];
 
   return (
-    <main className="min-h-screen bg-slate-50">
+    <div className={`min-h-screen bg-slate-50 flex flex-col ${lowBandwidth ? 'low-bandwidth' : ''}`}>
+      <a
+        href="#main-content"
+        className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-50 focus:rounded-lg focus:bg-indigo-700 focus:px-4 focus:py-2 focus:text-xs focus:font-semibold focus:text-white"
+      >
+        {t.skipToMain}
+      </a>
+
       <header className="border-b border-slate-200 bg-white">
-        <div className="mx-auto flex max-w-5xl items-center justify-between px-4 py-3">
+        <div className="mx-auto flex max-w-5xl flex-wrap items-center justify-between gap-2 px-4 py-3">
           <div>
             <h1 className="text-lg font-bold text-indigo-800">{t.portalTitle}</h1>
-            <p className="text-xs text-slate-500">{t.portalSubtitle}</p>
+            <p className="text-xs text-slate-600">{t.portalSubtitle}</p>
           </div>
-          <div className="flex items-center gap-3">
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              aria-pressed={lowBandwidth}
+              onClick={toggleLowBandwidth}
+              className="rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-100"
+            >
+              {lowBandwidth ? t.lowBandwidthOn : t.lowBandwidthOff}
+            </button>
             <button
               type="button"
               onClick={() => setLang((l) => (l === 'en' ? 'hi' : 'en'))}
@@ -90,7 +119,7 @@ export default function HomePage() {
         </div>
       </header>
 
-      <div className="mx-auto max-w-5xl space-y-8 px-4 py-8">
+      <main id="main-content" className="mx-auto w-full max-w-5xl flex-1 space-y-8 px-4 py-8">
         {booting ? (
           <div className="py-16 text-center text-sm text-slate-500">Loading portal...</div>
         ) : !user ? (
@@ -188,7 +217,11 @@ export default function HomePage() {
             </section>
           </div>
         )}
-      </div>
-    </main>
+      </main>
+
+      <footer className="border-t border-slate-200 bg-white py-4 text-center text-xs text-slate-600">
+        {t.openSourceNotice}
+      </footer>
+    </div>
   );
 }

@@ -200,7 +200,7 @@ export default function RationCardForm({
     <div className="mx-auto max-w-3xl rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
       <div className="mb-4 flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-4">
         <h2 className="text-lg font-bold text-slate-900">{t.rationTitle}</h2>
-        <span className="rounded-full bg-slate-100 px-3 py-1 text-xs font-medium text-slate-700">
+        <span role="status" aria-live="polite" className="rounded-full bg-slate-100 px-3 py-1 text-xs font-medium text-slate-800">
           {syncState === 'saving'
             ? t.draftSaving
             : syncState === 'cloud'
@@ -209,30 +209,31 @@ export default function RationCardForm({
         </span>
       </div>
 
-      <div className="mb-6 grid grid-cols-5 gap-1.5 text-center text-xs">
+      <nav aria-label="Application Steps" className="mb-6 grid grid-cols-5 gap-1.5 text-center text-xs">
         {steps.map((label, idx) => {
           const num = idx + 1;
           return (
             <button
               key={label}
               type="button"
+              aria-current={step === num ? 'step' : undefined}
               onClick={() => setStep(num)}
               className={`rounded-lg px-2 py-2 font-medium transition ${
                 step === num
-                  ? 'bg-indigo-600 text-white'
+                  ? 'bg-indigo-700 text-white'
                   : step > num
-                    ? 'bg-emerald-50 text-emerald-700'
-                    : 'bg-slate-100 text-slate-500'
+                    ? 'bg-emerald-50 text-emerald-800'
+                    : 'bg-slate-100 text-slate-700'
               }`}
             >
               {label}
             </button>
           );
         })}
-      </div>
+      </nav>
 
       {errorMsg && (
-        <div className="mb-4 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
+        <div role="alert" aria-live="assertive" className="mb-4 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800">
           {errorMsg}
         </div>
       )}

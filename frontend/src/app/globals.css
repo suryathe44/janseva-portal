@@ -1,1 +1,16 @@
 @import "tailwindcss";
+
+/* WCAG 2.2 AA visible keyboard focus indicator */
+:focus-visible {
+  outline: 3px solid #4338ca;
+  outline-offset: 2px;
+}
+
+/* Low-bandwidth mode: remove shadows/transitions for faster low-end mobile rendering */
+.low-bandwidth *,
+.low-bandwidth *::before,
+.low-bandwidth *::after {
+  transition: none !important;
+  animation: none !important;
+  box-shadow: none !important;
+}
