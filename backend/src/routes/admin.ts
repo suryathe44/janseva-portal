@@ -113,4 +113,20 @@ export async function adminRoutes(app: FastifyInstance): Promise<void> {
 
     return reply.code(201).send({ service: svc });
   });
+
+  app.patch('/api/v1/admin/ai-assistant', async (request, reply) => {
+    const admin = await platformOnlyGuard(request, reply);
+    if (!admin) return;
+
+    const body = request.body as { enabled?: boolean };
+    if (typeof body?.enabled !== 'boolean') {
+      return reply.code(400).send({ error: 'VALIDATION_ERROR', message: 'Provide boolean "enabled".' });
+    }
+
+    store.aiAssistantEnabled = body.enabled;
+    store.appendAudit(admin.sub, 'AI_ASSISTANT_TOGGLED', 'platform_setting', null, {
+      enabled: store.aiAssistantEnabled,
+    });
+    return reply.send({ enabled: store.aiAssistantEnabled });
+  });
 }

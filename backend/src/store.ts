@@ -1,4 +1,5 @@
 import crypto from 'node:crypto';
+import { config } from './config.js';
 import { PlatformRole, sha256Hex } from './crypto.js';
 
 export interface UserRecord {
@@ -125,6 +126,16 @@ export interface DocumentAccessLogRecord {
   createdAt: string;
 }
 
+export interface AiInteractionMetadataRecord {
+  id: string;
+  userId: string | null;
+  serviceCode: string | null;
+  queryCategory: string;
+  citedDocIds: string[];
+  escalatedToHuman: boolean;
+  createdAt: string;
+}
+
 export interface IdempotencyEntry {
   statusCode: number;
   body: unknown;
@@ -161,6 +172,8 @@ class PortalStore {
   docsById = new Map<string, DocumentMetadataRecord>();
   docBlobsByKey = new Map<string, Buffer>();
   docAccessLogs: DocumentAccessLogRecord[] = [];
+  aiAssistantEnabled = config.aiAssistantEnabled;
+  aiInteractionLogs: AiInteractionMetadataRecord[] = [];
   idempotencyCache = new Map<string, IdempotencyEntry>();
   auditLogs: AuditLogEntry[] = [];
 

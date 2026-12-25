@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useCallback, useEffect, useState } from 'react';
+import AiAssistantWidget from '@/components/AiAssistantWidget';
 import AuthPanel, { AuthUser } from '@/components/AuthPanel';
 import CertificateForm, { CertServiceCode } from '@/components/CertificateForm';
 import OfficerDashboard from '@/components/OfficerDashboard';
@@ -215,6 +216,8 @@ export default function HomePage() {
 
               <PublicTracker lang={lang} />
             </section>
+
+            <AiAssistantWidget lang={lang} />
           </div>
         )}
       </main>
