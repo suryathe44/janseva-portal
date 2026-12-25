@@ -6,7 +6,7 @@ import { ApplicationRecord, store } from '../store.js';
 const draftSchema = z.object({
   serviceCode: z.string().default('RATION_CARD_NEW'),
   currentStep: z.number().int().min(1).max(6),
-  draftVersion: z.number().int().min(0).default(0),
+  expectedVersion: z.number().int().min(0).optional(),
   formData: z.record(z.unknown()),
 });
 
@@ -16,7 +16,6 @@ const submitSchema = z.object({
 });
 
 export async function applicationRoutes(app: FastifyInstance): Promise<void> {
-  // Resume draft on any device / after browser close or internet drop
   app.get('/api/v1/applications/draft', async (request, reply) => {
     const user = await requireAuth(request, reply);
     if (!user) return;
@@ -28,7 +27,7 @@ export async function applicationRoutes(app: FastifyInstance): Promise<void> {
     return reply.send({ draft: draft ?? null });
   });
 
-  // Auto-save draft with optimistic concurrency check
+  // Auto-save draft with Optimistic Concurrency Control (OCC)
   app.put('/api/v1/applications/draft', async (request, reply) => {
     const user = await requireAuth(request, reply);
     if (!user) return;
@@ -38,11 +37,19 @@ export async function applicationRoutes(app: FastifyInstance): Promise<void> {
       return reply.code(400).send({ error: 'INVALID_DRAFT', message: 'Draft payload is malformed.' });
     }
 
-    const { serviceCode, currentStep, formData } = parsed.data;
+    const { serviceCode, currentStep, expectedVersion, formData } = parsed.data;
     const draftKey = `${user.sub}:${serviceCode}`;
     const existing = store.draftsByUserAndService.get(draftKey);
 
     if (existing) {
+      if (expectedVersion !== undefined && expectedVersion > 0 && expectedVersion !== existing.draftVersion) {
+        return reply.code(409).send({
+          error: 'DRAFT_CONFLICT',
+          message: 'A newer draft was saved from another tab or device. Loaded latest version.',
+          messageHi: 'दूसरे टैब या डिवाइस से नया ड्राफ्ट सहेजा गया था। नवीनतम संस्करण लोड किया गया।',
+          latestDraft: existing,
+        });
+      }
       existing.currentStep = currentStep;
       existing.formData = formData;
       existing.draftVersion += 1;
@@ -55,7 +62,7 @@ export async function applicationRoutes(app: FastifyInstance): Promise<void> {
       trackingNumber: null,
       userId: user.sub,
       serviceCode,
-      status: 'draft',
+      status: 'DRAFT',
       currentStep,
       formData,
       draftVersion: 1,
@@ -65,10 +72,11 @@ export async function applicationRoutes(app: FastifyInstance): Promise<void> {
     };
     store.appsById.set(created.id, created);
     store.draftsByUserAndService.set(draftKey, created);
+    store.recordAppEvent(created.id, null, 'DRAFT', user.sub);
     return reply.send({ draft: created });
   });
 
-  // Idempotent submission: double-clicks or network retries return the exact same receipt
+  // Idempotent submission with state transition & timeline event
   app.post('/api/v1/applications/submit', async (request, reply) => {
     const user = await requireAuth(request, reply);
     if (!user) return;
@@ -101,7 +109,7 @@ export async function applicationRoutes(app: FastifyInstance): Promise<void> {
 
     let finalApp: ApplicationRecord;
     if (existingDraft) {
-      existingDraft.status = 'submitted';
+      existingDraft.status = 'SUBMITTED';
       existingDraft.formData = formData;
       existingDraft.trackingNumber = trackingNumber;
       existingDraft.idempotencyKey = idempotencyKey;
@@ -109,13 +117,14 @@ export async function applicationRoutes(app: FastifyInstance): Promise<void> {
       existingDraft.updatedAt = submittedAt;
       finalApp = existingDraft;
       store.draftsByUserAndService.delete(draftKey);
+      store.recordAppEvent(finalApp.id, 'DRAFT', 'SUBMITTED', user.sub);
     } else {
       finalApp = {
         id: store.newId(),
         trackingNumber,
         userId: user.sub,
         serviceCode,
-        status: 'submitted',
+        status: 'SUBMITTED',
         currentStep: 5,
         formData,
         draftVersion: 1,
@@ -124,6 +133,7 @@ export async function applicationRoutes(app: FastifyInstance): Promise<void> {
         updatedAt: submittedAt,
       };
       store.appsById.set(finalApp.id, finalApp);
+      store.recordAppEvent(finalApp.id, null, 'SUBMITTED', user.sub);
     }
 
     store.appendAudit(user.sub, 'APPLICATION_SUBMITTED', 'application', finalApp.id, {
@@ -153,13 +163,27 @@ export async function applicationRoutes(app: FastifyInstance): Promise<void> {
     if (!user) return;
 
     const list = Array.from(store.appsById.values())
-      .filter((a) => a.userId === user.sub && a.status !== 'draft')
+      .filter((a) => a.userId === user.sub && a.status !== 'DRAFT')
       .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
 
     return reply.send({ applications: list });
   });
 
-  // Public Application Status Tracker (no login required, just like edistrict.up.gov.in)
+  // Citizen's application timeline (IDOR-protected)
+  app.get('/api/v1/applications/:id/timeline', async (request, reply) => {
+    const user = await requireAuth(request, reply);
+    if (!user) return;
+
+    const { id } = request.params as { id: string };
+    const found = store.appsById.get(id);
+    if (!found || (found.userId !== user.sub && user.role === 'citizen')) {
+      return reply.code(404).send({ error: 'NOT_FOUND', message: 'Application not found.' });
+    }
+
+    const events = store.appEvents.filter((e) => e.applicationId === found.id);
+    return reply.send({ applicationId: found.id, status: found.status, events });
+  });
+
   app.get('/api/v1/applications/track/:trackingNumber', async (request, reply) => {
     const { trackingNumber } = request.params as { trackingNumber: string };
     const normalized = trackingNumber.trim().toUpperCase();
@@ -190,7 +214,6 @@ export async function applicationRoutes(app: FastifyInstance): Promise<void> {
     });
   });
 
-  // Public Certificate Verification (mirrors e-District "सर्टिफिकेट वेरिफिकेशन")
   app.get('/api/v1/applications/verify/:trackingNumber', async (request, reply) => {
     const { trackingNumber } = request.params as { trackingNumber: string };
     const normalized = trackingNumber.trim().toUpperCase();
@@ -198,7 +221,7 @@ export async function applicationRoutes(app: FastifyInstance): Promise<void> {
       (a) => a.trackingNumber === normalized
     );
 
-    if (!found || found.status !== 'approved') {
+    if (!found || found.status !== 'APPROVED') {
       return reply.code(404).send({
         verified: false,
         message: 'Certificate not found or not yet approved.',

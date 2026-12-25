@@ -80,6 +80,7 @@ export default function RationCardForm({
 
   const submitKeyRef = useRef<string>(newIdempotencyKey());
   const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const draftVersionRef = useRef<number>(0);
 
   useEffect(() => {
     const localRaw = localStorage.getItem(`${LOCAL_DRAFT_KEY}_${userId}`);
@@ -94,11 +95,12 @@ export default function RationCardForm({
       }
     }
 
-    apiFetch<{ draft: { currentStep: number; formData: RationFormState } | null }>(
+    apiFetch<{ draft: { currentStep: number; draftVersion: number; formData: RationFormState } | null }>(
       '/api/v1/applications/draft?serviceCode=RATION_CARD_NEW'
     )
       .then((res) => {
         if (res.draft?.formData) {
+          draftVersionRef.current = res.draft.draftVersion ?? 0;
           setForm((prev) => ({ ...prev, ...res.draft!.formData }));
           setStep(res.draft.currentStep || 1);
           setSyncState('cloud');
@@ -114,15 +116,19 @@ export default function RationCardForm({
 
     if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
     saveTimerRef.current = setTimeout(() => {
-      apiFetch('/api/v1/applications/draft', {
+      apiFetch<{ draft: { draftVersion: number } }>('/api/v1/applications/draft', {
         method: 'PUT',
         body: JSON.stringify({
           serviceCode: 'RATION_CARD_NEW',
           currentStep: step,
+          expectedVersion: draftVersionRef.current,
           formData: form,
         }),
       })
-        .then(() => setSyncState('cloud'))
+        .then((res) => {
+          draftVersionRef.current = res.draft.draftVersion;
+          setSyncState('cloud');
+        })
         .catch(() => setSyncState('local'));
     }, 700);
 

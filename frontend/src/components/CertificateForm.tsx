@@ -49,6 +49,7 @@ export default function CertificateForm({
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const submitKeyRef = useRef<string>(newIdempotencyKey());
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const draftVersionRef = useRef<number>(0);
 
   const localKey = `janseva_cert_${serviceCode}_${userId}`;
 
@@ -62,11 +63,12 @@ export default function CertificateForm({
         // ignore
       }
     }
-    apiFetch<{ draft: { formData: CertFormState } | null }>(
+    apiFetch<{ draft: { draftVersion: number; formData: CertFormState } | null }>(
       `/api/v1/applications/draft?serviceCode=${serviceCode}`
     )
       .then((res) => {
         if (res.draft?.formData) {
+          draftVersionRef.current = res.draft.draftVersion ?? 0;
           setForm((p) => ({ ...p, ...res.draft!.formData }));
           setSyncState('cloud');
         }
@@ -80,11 +82,19 @@ export default function CertificateForm({
     setSyncState('saving');
     if (timerRef.current) clearTimeout(timerRef.current);
     timerRef.current = setTimeout(() => {
-      apiFetch('/api/v1/applications/draft', {
+      apiFetch<{ draft: { draftVersion: number } }>('/api/v1/applications/draft', {
         method: 'PUT',
-        body: JSON.stringify({ serviceCode, currentStep: 1, formData: form }),
+        body: JSON.stringify({
+          serviceCode,
+          currentStep: 1,
+          expectedVersion: draftVersionRef.current,
+          formData: form,
+        }),
       })
-        .then(() => setSyncState('cloud'))
+        .then((res) => {
+          draftVersionRef.current = res.draft.draftVersion;
+          setSyncState('cloud');
+        })
         .catch(() => setSyncState('local'));
     }, 700);
     return () => {

@@ -6,6 +6,8 @@ import rateLimit from '@fastify/rate-limit';
 import { config } from './config.js';
 import { authRoutes } from './routes/auth.js';
 import { applicationRoutes } from './routes/applications.js';
+import { serviceRoutes } from './routes/services.js';
+import { grievanceRoutes } from './routes/grievances.js';
 
 export async function buildApp(options: { logger?: boolean } = {}) {
   const app = Fastify({ logger: options.logger ?? true, bodyLimit: 1024 * 1024 }); // 1 MB JSON limit
@@ -44,6 +46,8 @@ export async function buildApp(options: { logger?: boolean } = {}) {
 
   await app.register(authRoutes);
   await app.register(applicationRoutes);
+  await app.register(serviceRoutes);
+  await app.register(grievanceRoutes);
 
   return app;
 }
