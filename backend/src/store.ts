@@ -5,6 +5,7 @@ export interface UserRecord {
   id: string;
   loginId: string;
   mobileHmac: string;
+  mobileEncrypted: string;
   mobileMasked: string;
   fullName: string;
   passwordHash: string;
@@ -21,9 +22,12 @@ export interface RefreshSessionRecord {
   userId: string;
   tokenFamilyId: string;
   refreshTokenHash: string;
+  ipAddress: string;
+  userAgent: string;
   isRevoked: boolean;
   expiresAt: number;
   createdAt: string;
+  lastUsedAt: string;
 }
 
 export interface OtpRecord {

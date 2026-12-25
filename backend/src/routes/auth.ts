@@ -1,8 +1,10 @@
+import crypto from 'node:crypto';
 import { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import { config } from '../config.js';
 import {
   AccessTokenPayload,
+  encryptPii,
   generateOpaqueToken,
   generateOtpCode,
   hashPassword,
@@ -15,19 +17,24 @@ import {
 import { store, UserRecord } from '../store.js';
 
 const REFRESH_COOKIE = 'janseva_refresh';
+const CSRF_COOKIE = 'janseva_csrf';
 
 const registerSchema = z.object({
   loginId: z.string().min(4).max(32).regex(/^[a-zA-Z0-9_.-]+$/, 'Login ID may contain letters, numbers, _, ., -'),
   mobile: z.string().regex(/^[6-9]\d{9}$/, 'Enter a valid 10-digit Indian mobile number'),
   fullName: z.string().min(2).max(100),
-  // Accepts ALL UTF-8 & special characters ($, %, ^, &, @, #, Hindi, spaces) without mangling
   password: z.string().min(8).max(128),
   preferredLang: z.enum(['hi', 'en']).default('hi'),
 });
 
 const loginSchema = z.object({
-  identifier: z.string().min(3).max(64), // loginId or 10-digit mobile
+  identifier: z.string().min(3).max(64),
   password: z.string().min(1).max(128),
+});
+
+const changePasswordSchema = z.object({
+  currentPassword: z.string().min(1).max(128),
+  newPassword: z.string().min(8).max(128),
 });
 
 const otpRequestSchema = z.object({
@@ -42,7 +49,8 @@ const otpVerifySchema = z.object({
   newPassword: z.string().min(8).max(128).optional(),
 });
 
-function setRefreshCookie(reply: FastifyReply, refreshToken: string): void {
+function setAuthCookies(reply: FastifyReply, refreshToken: string): string {
+  const csrfToken = crypto.randomBytes(24).toString('base64url');
   reply.setCookie(REFRESH_COOKIE, refreshToken, {
     httpOnly: true,
     secure: config.isProd,
@@ -50,9 +58,46 @@ function setRefreshCookie(reply: FastifyReply, refreshToken: string): void {
     path: '/api/v1/auth',
     maxAge: config.refreshTokenTtlSeconds,
   });
+  reply.setCookie(CSRF_COOKIE, csrfToken, {
+    httpOnly: false, // readable by frontend JS for double-submit X-CSRF-Token header
+    secure: config.isProd,
+    sameSite: 'lax',
+    path: '/',
+    maxAge: config.refreshTokenTtlSeconds,
+  });
+  return csrfToken;
 }
 
-async function issueSessionTokens(user: UserRecord, reply: FastifyReply, existingFamilyId?: string) {
+function clearAuthCookies(reply: FastifyReply): void {
+  reply.clearCookie(REFRESH_COOKIE, { path: '/api/v1/auth' });
+  reply.clearCookie(CSRF_COOKIE, { path: '/' });
+}
+
+function verifyCsrf(request: FastifyRequest, reply: FastifyReply): boolean {
+  const cookieToken = request.cookies[CSRF_COOKIE];
+  const headerToken = request.headers['x-csrf-token'];
+  if (
+    typeof cookieToken !== 'string' ||
+    typeof headerToken !== 'string' ||
+    cookieToken.length < 16 ||
+    cookieToken !== headerToken
+  ) {
+    reply.code(403).send({
+      error: 'CSRF_INVALID',
+      message: 'Security check failed (CSRF token missing or invalid). Please refresh and try again.',
+      messageHi: 'सुरक्षा जांच विफल (CSRF टोकन अमान्य)। कृपया पेज रीफ्रेश करें।',
+    });
+    return false;
+  }
+  return true;
+}
+
+async function issueSessionTokens(
+  user: UserRecord,
+  request: FastifyRequest,
+  reply: FastifyReply,
+  existingFamilyId?: string
+) {
   const accessPayload: AccessTokenPayload = {
     sub: user.id,
     loginId: user.loginId,
@@ -63,19 +108,23 @@ async function issueSessionTokens(user: UserRecord, reply: FastifyReply, existin
   const refreshToken = generateOpaqueToken();
   const refreshTokenHash = sha256Hex(refreshToken);
   const tokenFamilyId = existingFamilyId ?? store.newId();
+  const nowIso = new Date().toISOString();
 
   store.sessionsByHash.set(refreshTokenHash, {
     id: store.newId(),
     userId: user.id,
     tokenFamilyId,
     refreshTokenHash,
+    ipAddress: request.ip || '127.0.0.1',
+    userAgent: String(request.headers['user-agent'] ?? 'unknown').slice(0, 200),
     isRevoked: false,
     expiresAt: Date.now() + config.refreshTokenTtlSeconds * 1000,
-    createdAt: new Date().toISOString(),
+    createdAt: nowIso,
+    lastUsedAt: nowIso,
   });
 
-  setRefreshCookie(reply, refreshToken);
-  return accessToken;
+  const csrfToken = setAuthCookies(reply, refreshToken);
+  return { accessToken, csrfToken };
 }
 
 export async function requireAuth(request: FastifyRequest, reply: FastifyReply): Promise<AccessTokenPayload | undefined> {
@@ -134,6 +183,7 @@ export async function authRoutes(app: FastifyInstance): Promise<void> {
       id: store.newId(),
       loginId: normalizedLoginId,
       mobileHmac,
+      mobileEncrypted: encryptPii(mobile),
       mobileMasked: `XXXXXX${mobile.slice(-4)}`,
       fullName: fullName.trim(),
       passwordHash,
@@ -150,9 +200,10 @@ export async function authRoutes(app: FastifyInstance): Promise<void> {
     store.usersByMobileHmac.set(user.mobileHmac, user);
     store.appendAudit(user.id, 'USER_REGISTERED', 'user', user.id, { lang: preferredLang });
 
-    const accessToken = await issueSessionTokens(user, reply);
+    const { accessToken, csrfToken } = await issueSessionTokens(user, request, reply);
     return reply.code(201).send({
       accessToken,
+      csrfToken,
       user: {
         id: user.id,
         loginId: user.loginId,
@@ -214,9 +265,10 @@ export async function authRoutes(app: FastifyInstance): Promise<void> {
     user.lockedUntil = null;
     store.appendAudit(user.id, 'LOGIN_SUCCESS', 'user', user.id);
 
-    const accessToken = await issueSessionTokens(user, reply);
+    const { accessToken, csrfToken } = await issueSessionTokens(user, request, reply);
     return reply.send({
       accessToken,
+      csrfToken,
       user: {
         id: user.id,
         loginId: user.loginId,
@@ -233,6 +285,7 @@ export async function authRoutes(app: FastifyInstance): Promise<void> {
     if (!rawRefresh) {
       return reply.code(401).send({ error: 'NO_REFRESH_TOKEN', message: 'Please sign in again.' });
     }
+    if (!verifyCsrf(request, reply)) return;
 
     const hash = sha256Hex(rawRefresh);
     const session = store.sessionsByHash.get(hash);
@@ -240,23 +293,24 @@ export async function authRoutes(app: FastifyInstance): Promise<void> {
       return reply.code(401).send({ error: 'INVALID_REFRESH_TOKEN', message: 'Session expired. Please sign in.' });
     }
 
-    // Reuse detection: if a rotated token is replayed, revoke the entire token family
     if (session.isRevoked) {
       store.revokeTokenFamily(session.tokenFamilyId);
       store.appendAudit(session.userId, 'REFRESH_TOKEN_REUSE_DETECTED', 'session', session.id);
-      reply.clearCookie(REFRESH_COOKIE, { path: '/api/v1/auth' });
+      clearAuthCookies(reply);
       return reply.code(401).send({ error: 'SESSION_COMPROMISED', message: 'Security alert: please sign in again.' });
     }
 
     session.isRevoked = true;
+    session.lastUsedAt = new Date().toISOString();
     const user = store.usersById.get(session.userId);
     if (!user) {
       return reply.code(401).send({ error: 'USER_NOT_FOUND', message: 'Account no longer exists.' });
     }
 
-    const accessToken = await issueSessionTokens(user, reply, session.tokenFamilyId);
+    const { accessToken, csrfToken } = await issueSessionTokens(user, request, reply, session.tokenFamilyId);
     return reply.send({
       accessToken,
+      csrfToken,
       user: {
         id: user.id,
         loginId: user.loginId,
@@ -271,13 +325,81 @@ export async function authRoutes(app: FastifyInstance): Promise<void> {
   app.post('/api/v1/auth/logout', async (request, reply) => {
     const rawRefresh = request.cookies[REFRESH_COOKIE];
     if (rawRefresh) {
+      if (!verifyCsrf(request, reply)) return;
       const session = store.sessionsByHash.get(sha256Hex(rawRefresh));
       if (session) {
         store.revokeTokenFamily(session.tokenFamilyId);
         store.appendAudit(session.userId, 'LOGOUT', 'session', session.id);
       }
     }
-    reply.clearCookie(REFRESH_COOKIE, { path: '/api/v1/auth' });
+    clearAuthCookies(reply);
+    return reply.send({ ok: true });
+  });
+
+  app.post('/api/v1/auth/change-password', async (request, reply) => {
+    const authUser = await requireAuth(request, reply);
+    if (!authUser) return;
+
+    const parsed = changePasswordSchema.safeParse(request.body);
+    if (!parsed.success) {
+      return reply.code(400).send({ error: 'VALIDATION_ERROR', message: 'Provide current and new password (min 8 chars).' });
+    }
+
+    const user = store.usersById.get(authUser.sub);
+    if (!user) {
+      return reply.code(404).send({ error: 'USER_NOT_FOUND', message: 'User not found.' });
+    }
+
+    const ok = await verifyPassword(user.passwordHash, parsed.data.currentPassword);
+    if (!ok) {
+      return reply.code(401).send({ error: 'INVALID_CREDENTIALS', message: 'Current password is incorrect.' });
+    }
+
+    user.passwordHash = await hashPassword(parsed.data.newPassword);
+    // Revoke all existing refresh sessions on password change
+    for (const sess of store.sessionsByHash.values()) {
+      if (sess.userId === user.id) sess.isRevoked = true;
+    }
+    store.appendAudit(user.id, 'PASSWORD_CHANGED', 'user', user.id);
+
+    const { accessToken, csrfToken } = await issueSessionTokens(user, request, reply);
+    return reply.send({ ok: true, accessToken, csrfToken });
+  });
+
+  app.get('/api/v1/auth/sessions', async (request, reply) => {
+    const authUser = await requireAuth(request, reply);
+    if (!authUser) return;
+
+    const currentHash = request.cookies[REFRESH_COOKIE] ? sha256Hex(request.cookies[REFRESH_COOKIE]) : null;
+    const sessions = Array.from(store.sessionsByHash.values())
+      .filter((s) => s.userId === authUser.sub && !s.isRevoked && s.expiresAt > Date.now())
+      .map((s) => ({
+        id: s.id,
+        ipAddress: s.ipAddress,
+        userAgent: s.userAgent,
+        createdAt: s.createdAt,
+        lastUsedAt: s.lastUsedAt,
+        isCurrent: s.refreshTokenHash === currentHash,
+      }));
+
+    return reply.send({ sessions });
+  });
+
+  app.delete('/api/v1/auth/sessions/:sessionId', async (request, reply) => {
+    const authUser = await requireAuth(request, reply);
+    if (!authUser) return;
+
+    const { sessionId } = request.params as { sessionId: string };
+    const target = Array.from(store.sessionsByHash.values()).find(
+      (s) => s.id === sessionId && s.userId === authUser.sub && !s.isRevoked
+    );
+
+    if (!target) {
+      return reply.code(404).send({ error: 'SESSION_NOT_FOUND', message: 'Active session not found.' });
+    }
+
+    store.revokeTokenFamily(target.tokenFamilyId);
+    store.appendAudit(authUser.sub, 'SESSION_REVOKED', 'session', target.id);
     return reply.send({ ok: true });
   });
 
@@ -315,7 +437,6 @@ export async function authRoutes(app: FastifyInstance): Promise<void> {
 
     store.appendAudit(null, 'OTP_DISPATCHED', 'otp', null, { purpose, mobileLast4: mobile.slice(-4) });
 
-    // In production: publish to RabbitMQ NotifyWorker (SMS Gateway). Never return OTP in prod API response.
     return reply.send({
       sent: true,
       resendAfterSeconds: config.otpResendCooldownSeconds,

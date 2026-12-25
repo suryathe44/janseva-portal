@@ -7,15 +7,15 @@ import { config } from './config.js';
 import { authRoutes } from './routes/auth.js';
 import { applicationRoutes } from './routes/applications.js';
 
-async function bootstrap() {
-  const app = Fastify({ logger: true, bodyLimit: 1024 * 1024 }); // 1 MB JSON limit
+export async function buildApp(options: { logger?: boolean } = {}) {
+  const app = Fastify({ logger: options.logger ?? true, bodyLimit: 1024 * 1024 }); // 1 MB JSON limit
 
   await app.register(helmet);
   await app.register(cors, {
     origin: config.corsOrigin,
     credentials: true,
     methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
-    allowedHeaders: ['Content-Type', 'Authorization', 'Idempotency-Key'],
+    allowedHeaders: ['Content-Type', 'Authorization', 'Idempotency-Key', 'X-CSRF-Token'],
   });
   await app.register(cookie);
   await app.register(rateLimit, {
@@ -45,10 +45,17 @@ async function bootstrap() {
   await app.register(authRoutes);
   await app.register(applicationRoutes);
 
+  return app;
+}
+
+async function bootstrap() {
+  const app = await buildApp();
   await app.listen({ port: config.port, host: config.host });
 }
 
-bootstrap().catch((err) => {
-  console.error(err);
-  process.exit(1);
-});
+if (require.main === module) {
+  bootstrap().catch((err) => {
+    console.error(err);
+    process.exit(1);
+  });
+}

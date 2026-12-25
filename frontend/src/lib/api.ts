@@ -22,10 +22,19 @@ export interface ApiError {
   waitSeconds?: number;
 }
 
+function readCsrfCookie(): string | null {
+  if (typeof document === 'undefined') return null;
+  const match = document.cookie.match(/(?:^|;\s*)janseva_csrf=([^;]+)/);
+  return match ? decodeURIComponent(match[1]) : null;
+}
+
 async function tryRefresh(): Promise<string | null> {
+  const csrf = readCsrfCookie();
+  if (!csrf) return null;
   const res = await fetch(`${API_BASE}/api/v1/auth/refresh`, {
     method: 'POST',
     credentials: 'include',
+    headers: { 'X-CSRF-Token': csrf },
   });
   if (!res.ok) return null;
   const data = (await res.json()) as { accessToken?: string };
@@ -47,6 +56,13 @@ export async function apiFetch<T>(
   }
   if (accessTokenMemory) {
     headers.set('Authorization', `Bearer ${accessTokenMemory}`);
+  }
+  const method = (options.method ?? 'GET').toUpperCase();
+  if (['POST', 'PUT', 'PATCH', 'DELETE'].includes(method)) {
+    const csrf = readCsrfCookie();
+    if (csrf && !headers.has('X-CSRF-Token')) {
+      headers.set('X-CSRF-Token', csrf);
+    }
   }
 
   const res = await fetch(`${API_BASE}${path}`, {
