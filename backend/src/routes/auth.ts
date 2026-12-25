@@ -102,6 +102,7 @@ async function issueSessionTokens(
     sub: user.id,
     loginId: user.loginId,
     role: user.role,
+    departmentCode: user.departmentCode,
     lang: user.preferredLang,
   };
   const accessToken = await signAccessToken(accessPayload);
@@ -188,6 +189,7 @@ export async function authRoutes(app: FastifyInstance): Promise<void> {
       fullName: fullName.trim(),
       passwordHash,
       role: 'citizen',
+      departmentCode: null,
       status: 'active',
       preferredLang,
       failedLoginCount: 0,
@@ -210,6 +212,7 @@ export async function authRoutes(app: FastifyInstance): Promise<void> {
         fullName: user.fullName,
         mobileMasked: user.mobileMasked,
         role: user.role,
+        departmentCode: user.departmentCode,
         preferredLang: user.preferredLang,
       },
     });
@@ -275,6 +278,7 @@ export async function authRoutes(app: FastifyInstance): Promise<void> {
         fullName: user.fullName,
         mobileMasked: user.mobileMasked,
         role: user.role,
+        departmentCode: user.departmentCode,
         preferredLang: user.preferredLang,
       },
     });
@@ -317,6 +321,7 @@ export async function authRoutes(app: FastifyInstance): Promise<void> {
         fullName: user.fullName,
         mobileMasked: user.mobileMasked,
         role: user.role,
+        departmentCode: user.departmentCode,
         preferredLang: user.preferredLang,
       },
     });

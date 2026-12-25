@@ -1,5 +1,5 @@
 import crypto from 'node:crypto';
-import { sha256Hex } from './crypto.js';
+import { PlatformRole, sha256Hex } from './crypto.js';
 
 export interface UserRecord {
   id: string;
@@ -9,7 +9,8 @@ export interface UserRecord {
   mobileMasked: string;
   fullName: string;
   passwordHash: string;
-  role: 'citizen' | 'verifier' | 'inspector' | 'admin';
+  role: PlatformRole;
+  departmentCode: string | null;
   status: 'pending_verification' | 'active' | 'locked';
   preferredLang: 'hi' | 'en';
   failedLoginCount: number;

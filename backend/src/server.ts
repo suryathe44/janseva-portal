@@ -9,6 +9,9 @@ import { applicationRoutes } from './routes/applications.js';
 import { serviceRoutes } from './routes/services.js';
 import { grievanceRoutes } from './routes/grievances.js';
 import { documentRoutes } from './routes/documents.js';
+import { officerRoutes } from './routes/officers.js';
+import { adminRoutes } from './routes/admin.js';
+import { auditRoutes } from './routes/audit.js';
 
 export async function buildApp(options: { logger?: boolean } = {}) {
   const app = Fastify({ logger: options.logger ?? true, bodyLimit: 1024 * 1024 }); // 1 MB JSON limit
@@ -50,6 +53,9 @@ export async function buildApp(options: { logger?: boolean } = {}) {
   await app.register(serviceRoutes);
   await app.register(grievanceRoutes);
   await app.register(documentRoutes);
+  await app.register(officerRoutes);
+  await app.register(adminRoutes);
+  await app.register(auditRoutes);
 
   return app;
 }

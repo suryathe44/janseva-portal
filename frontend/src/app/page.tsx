@@ -3,6 +3,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import AuthPanel, { AuthUser } from '@/components/AuthPanel';
 import CertificateForm, { CertServiceCode } from '@/components/CertificateForm';
+import OfficerDashboard from '@/components/OfficerDashboard';
 import PublicTracker from '@/components/PublicTracker';
 import RationCardForm from '@/components/RationCardForm';
 import { apiFetch, setAccessToken } from '@/lib/api';
@@ -103,6 +104,8 @@ export default function HomePage() {
             />
             <PublicTracker lang={lang} />
           </div>
+        ) : user.role !== 'citizen' ? (
+          <OfficerDashboard role={user.role} />
         ) : activeService ? (
           <div className="space-y-4">
             <button

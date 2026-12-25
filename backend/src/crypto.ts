@@ -73,10 +73,20 @@ export function generateOtpCode(): string {
   return String(crypto.randomInt(100000, 999999));
 }
 
+export type PlatformRole =
+  | 'citizen'
+  | 'verifier'
+  | 'inspector'
+  | 'department_officer'
+  | 'department_admin'
+  | 'platform_admin'
+  | 'auditor';
+
 export interface AccessTokenPayload {
   sub: string;
   loginId: string;
-  role: 'citizen' | 'verifier' | 'inspector' | 'admin';
+  role: PlatformRole;
+  departmentCode: string | null;
   lang: 'hi' | 'en';
 }
 
