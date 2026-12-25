@@ -97,6 +97,33 @@ export interface GrievanceRecord {
   updatedAt: string;
 }
 
+export type DocumentScanStatus = 'PENDING' | 'SCANNING' | 'CLEAN' | 'INFECTED';
+
+export interface DocumentMetadataRecord {
+  id: string;
+  applicationId: string;
+  uploadedBy: string;
+  docType: string;
+  objectKey: string;
+  originalFilename: string;
+  declaredMimeType: string;
+  detectedMagicMime: string;
+  fileSizeBytes: number;
+  sha256Checksum: string;
+  scanStatus: DocumentScanStatus;
+  version: number;
+  createdAt: string;
+}
+
+export interface DocumentAccessLogRecord {
+  id: number;
+  documentId: string;
+  actorId: string;
+  action: 'UPLOAD' | 'SIGNED_URL_ISSUED' | 'DOWNLOADED' | 'QUARANTINED';
+  ipAddress: string;
+  createdAt: string;
+}
+
 export interface IdempotencyEntry {
   statusCode: number;
   body: unknown;
@@ -130,6 +157,9 @@ class PortalStore {
   appEvents: ApplicationEventRecord[] = [];
   servicesByCode = new Map<string, ServiceDefinitionRecord>();
   grievancesById = new Map<string, GrievanceRecord>();
+  docsById = new Map<string, DocumentMetadataRecord>();
+  docBlobsByKey = new Map<string, Buffer>();
+  docAccessLogs: DocumentAccessLogRecord[] = [];
   idempotencyCache = new Map<string, IdempotencyEntry>();
   auditLogs: AuditLogEntry[] = [];
 
